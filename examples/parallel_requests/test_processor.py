@@ -461,6 +461,26 @@ class FileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.post.call_count, 3)
         self.assertEqual(self.results(), [[{"model": "test", "input": "hello"}, OK]])
 
+    async def test_embedding_results_match_input_count_without_replay(self):
+        rows = [["one", "two"], [[1], [2]], [1, 2], "single"]
+        self.input.write_text(
+            "".join(json.dumps({"model": "test", "input": row}) + "\n" for row in rows)
+        )
+        pair = {"data": OK["data"] * 2}
+        self.post.side_effect = [
+            response(200, OK),
+            response(200, pair),
+            response(200, OK),
+            response(200, pair),
+        ]
+        with self.assertLogs(level="ERROR"):
+            self.assertEqual(await self.process(concurrency=1), 2)
+        self.assertEqual(self.post.call_count, 4)
+        self.assertEqual(
+            [result for _, result in self.results()],
+            [["Unexpected response."], pair, OK, ["Unexpected response."]],
+        )
+
     async def test_no_retry_on_redirect_stop_header_or_bad_payload(self):
         self.input.write_text('{"model":"test","input":"sensitive"}\n' * 4)
         self.post.side_effect = [

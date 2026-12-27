@@ -99,6 +99,11 @@ def positive_int(value: int) -> int:
     return value
 
 
+def is_batch(value) -> bool:
+    # A flat list of token IDs represents one input.
+    return isinstance(value, list) and bool(value) and isinstance(value[0], (str, list))
+
+
 def num_tokens_consumed_from_request(
     request_json: dict, api_endpoint: str, token_encoding_name: str
 ) -> int:
@@ -157,7 +162,7 @@ def num_tokens_consumed_from_request(
     if api_endpoint not in {"embeddings", "completions"}:
         raise ValueError("Unsupported API endpoint.")
     value = request_json["input" if api_endpoint == "embeddings" else "prompt"]
-    if isinstance(value, list) and value and isinstance(value[0], (str, list)):
+    if is_batch(value):
         if not all(isinstance(v, type(value[0])) for v in value):
             raise ValueError("Expected a homogeneous batch.")
         size = len(value)
@@ -288,6 +293,10 @@ async def send(session, url, body, cost, budget, attempts, api_headers):
         if 200 <= status < 300:
             field = "data" if api_endpoint_from_url(url) == "embeddings" else "choices"
             items = data.get(field) if isinstance(data, dict) else None
+            if field == "data" and isinstance(items, list):
+                inputs = body["input"]
+                if len(items) != (len(inputs) if is_batch(inputs) else 1):
+                    return [*errors, "Unexpected response."]
             if (
                 isinstance(items, list)
                 and items
